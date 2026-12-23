@@ -1,0 +1,79 @@
+import { RoomServiceClient, TokenVerifier, TrackSource, DataPacket_Kind } from 'livekit-server-sdk';
+
+const KEY = process.env.LK_API_KEY;
+const SECRET = process.env.LK_API_SECRET;
+const WS_URL = process.env.LK_URL;
+const svc = new RoomServiceClient(WS_URL.replace('wss://', 'https://'), KEY, SECRET);
+const verifier = new TokenVerifier(KEY, SECRET);
+
+const json = (o, s = 200) =>
+  new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
+const notify = (room, msg) =>
+  svc.sendData(room, new TextEncoder().encode(JSON.stringify(msg)), DataPacket_Kind.RELIABLE).catch(() => {});
+
+export default async (req) => {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  let claims;
+  try { claims = await verifier.verify(jwt); } catch { return json({ error: 'bad token' }, 401); }
+
+  const { room, action, target, role } = await req.json().catch(() => ({}));
+  if (!claims.video?.roomJoin || claims.video.room !== room) return json({ error: 'wrong room' }, 403);
+  const me = claims.sub;
+
+  const [info] = await svc.listRooms([room]);
+  if (!info) return json({ error: 'no room' }, 404);
+  let meta = {}; try { meta = JSON.parse(info.metadata || '{}'); } catch {}
+  const isHost = meta.host === me;
+  const cohosts = meta.cohosts || [];
+  if (!isHost && !cohosts.includes(me)) return json({ error: 'forbidden' }, 403);
+  if (target === meta.host) return json({ error: 'host untouchable' }, 403);
+  if (!isHost && cohosts.includes(target)) return json({ error: 'cohost protected' }, 403);
+
+  const sourcesFor = r => r === 'member' ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : undefined;
+
+  switch (action) {
+    case 'kick':
+      await svc.removeParticipant(room, target);
+      break;
+
+    case 'mute': {
+      const p = (await svc.listParticipants(room)).find(x => x.identity === target);
+      const mic = p?.tracks?.find(t => t.source === TrackSource.MICROPHONE);
+      if (mic) await svc.mutePublishedTrack(room, target, mic.sid, true);
+      // сервер запрещает публикацию — размьютиться из консоли невозможно
+      await svc.updateParticipant(room, target, undefined,
+        { canSubscribe: true, canPublish: false, canPublishData: true });
+      await notify(room, { t: 'force', to: target });
+      break;
+    }
+    case 'unmute': {
+      const r = cohosts.includes(target) ? 'cohost' : 'member';
+      await svc.updateParticipant(room, target, undefined,
+        { canSubscribe: true, canPublish: true, canPublishData: true, canPublishSources: sourcesFor(r) });
+      await notify(room, { t: 'unforce', to: target });
+      break;
+    }
+    case 'role': {
+      if (!isHost) return json({ error: 'host only' }, 403);
+      const next = role === 'cohost'
+        ? [...new Set([...cohosts, target])]
+        : cohosts.filter(x => x !== target);
+      await svc.updateRoomMetadata(room, JSON.stringify({ ...meta, cohosts: next }));
+      await svc.updateParticipant(room, target, undefined,
+        { canPublish: true, canPublishSources: sourcesFor(role) });
+      await notify(room, { t: 'roleUpdate', pid: target, role });
+      break;
+    }
+    case 'end':
+      if (!isHost) return json({ error: 'host only' }, 403);
+      await svc.deleteRoom(room); // все получат Disconnected(ROOM_DELETED)
+      break;
+
+    default:
+      return json({ error: 'unknown action' }, 400);
+  }
+  return json({ ok: true });
+};
+
+export const config = { path: '/api/moderate' };
