@@ -1,0 +1,49 @@
+import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk';
+
+const KEY = process.env.LK_API_KEY;
+const SECRET = process.env.LK_API_SECRET;
+const WS_URL = process.env.LK_URL; // wss://project-xxx.livekit.cloud
+const svc = new RoomServiceClient(WS_URL.replace('wss://', 'https://'), KEY, SECRET);
+
+const json = (o, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json' } });
+
+export default async (req) => {
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+  const { room, identity, name } = await req.json().catch(() => ({}));
+  if (!room || !/^bitmeet-[a-z0-9-]{4,24}$/.test(room)) return json({ error: 'bad room' }, 400);
+  if (!identity || !/^u-[a-z0-9]{4,12}$/.test(identity)) return json({ error: 'bad identity' }, 400);
+
+  // createRoom идемпотентен: метаданные пишутся только при реальном создании
+  await svc.createRoom({
+    name: room,
+    emptyTimeout: 600,
+    metadata: JSON.stringify({ host: identity, cohosts: [] })
+  });
+
+  const [info] = await svc.listRooms([room]);
+  let meta = {}; try { meta = JSON.parse(info?.metadata || '{}'); } catch {}
+  let role = 'member';
+  if (meta.host === identity) role = 'host';
+  else if ((meta.cohosts || []).includes(identity)) role = 'cohost';
+  else if ((await svc.listParticipants(room)).length === 0) {
+    // хост ушёл, комната опустела — первый вошедший становится хостом
+    await svc.updateRoomMetadata(room, JSON.stringify({ host: identity, cohosts: [] }));
+    role = 'host';
+  }
+
+  const at = new AccessToken(KEY, SECRET, {
+    identity, name: String(name || 'Гость').slice(0, 24), ttl: '8h'
+  });
+  at.addGrant({
+    roomJoin: true, room,
+    canSubscribe: true, canPublish: true, canPublishData: true,
+    // участник — только камера+микрофон; модератор — всё (включая экран)
+    canPublishSources: role === 'member'
+      ? [TrackSource.CAMERA, TrackSource.MICROPHONE]
+      : undefined
+  });
+  return json({ token: await at.toJwt(), url: WS_URL, role });
+};
+
+export const config = { path: '/api/token' };
