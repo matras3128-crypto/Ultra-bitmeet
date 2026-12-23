@@ -1,0 +1,2 @@
+/api/token /.netlify/functions/token 200!
+/api/moderate /.netlify/functions/moderate 200!
