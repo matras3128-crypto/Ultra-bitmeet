@@ -1702,9 +1702,23 @@ $('#btnFs').onclick = toggleFs;
 function pip(){
   const t = tiles.get(S.activeSpeaker || 'me') || tiles.get('me');
   const v = t?.querySelector('video');
+  if (!v) return toast('Нет видео для PiP','warn');
+  // уже в PiP — выйти
   if (document.pictureInPictureElement) { document.exitPictureInPicture().catch(()=>{}); return; }
-  if (v?.requestPictureInPicture) v.requestPictureInPicture().catch(() => toast('PiP недоступен','warn'));
-  else toast('PiP недоступен','warn');
+  if (v.webkitPresentationMode === 'picture-in-picture') { v.webkitSetPresentationMode('inline'); return; }
+  // стандартный путь: Chrome / Edge / Firefox
+  if (v.requestPictureInPicture) v.requestPictureInPicture().catch(() => webkitPip(v));
+  else webkitPip(v);
+}
+function webkitPip(v){
+  // Safari / iOS
+  if (typeof v.webkitSetPresentationMode === 'function' &&
+      v.webkitSupportsPresentationMode && v.webkitSupportsPresentationMode('picture-in-picture')) {
+    try { v.webkitSetPresentationMode('picture-in-picture'); }
+    catch { toast('PiP недоступен в этом браузере','warn'); }
+  } else {
+    toast('PiP недоступен в этом браузере','warn');
+  }
 }
 $('#btnPip').onclick = pip;
 function copyInvite(){
