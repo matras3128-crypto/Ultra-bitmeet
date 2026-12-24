@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bitmeet · генератор превью ссылки</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0c1416;--panel:#131e21;--panel2:#182629;--line:rgba(148,190,178,.16);--ink:#eaf4f0;--mut:#8fa6a0;--acc:#3ee08f;--amb:#ffb454;--inf:#5cc8ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Manrope,system-ui,sans-serif;background:var(--bg);color:var(--ink);min-height:100vh;
+background-image:radial-gradient(900px 600px at 90% -10%,rgba(62,224,143,.09),transparent 60%),radial-gradient(800px 600px at -5% 110%,rgba(255,180,84,.07),transparent 55%);
+padding:34px 20px 60px;display:flex;flex-direction:column;align-items:center;gap:22px}
+::-webkit-scrollbar{width:11px;height:11px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--panel2);border-radius:8px;border:2px solid var(--bg)}
+::-webkit-scrollbar-thumb:hover{background:var(--acc)}
+header{display:flex;align-items:center;gap:13px}
+.mark{width:38px;height:38px}
+h1{font-family:Unbounded,sans-serif;font-size:21px;font-weight:800}
+h1 i{font-style:normal;color:var(--acc)}
+.sub{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--mut);margin-top:2px}
+.card{width:min(940px,100%);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+canvas{width:100%;height:auto;border-radius:14px;display:block;border:1px solid var(--line)}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+button{font-family:inherit;font-weight:700;font-size:15px;border-radius:12px;padding:13px 22px;cursor:pointer;border:1px solid var(--line);transition:.16s;display:inline-flex;align-items:center;gap:9px}
+.acc{background:var(--acc);color:#06231a;border-color:transparent}
+.acc:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.ghost{background:var(--panel2);color:var(--ink)}
+.ghost:hover{border-color:var(--acc)}
+pre{margin-top:18px;background:#0a1113;border:1px solid var(--line);border-radius:12px;padding:16px;font-family:"JetBrains Mono",monospace;font-size:11.5px;line-height:1.65;color:var(--mut);overflow:auto;max-height:280px;white-space:pre}
+.note{font-size:13px;color:var(--mut);line-height:1.6;margin-top:14px}
+.note b{color:var(--amb)}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--panel2);border:1px solid var(--acc);color:var(--ink);padding:12px 20px;border-radius:12px;font-weight:700;font-size:14px;opacity:0;transition:.3s;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<header>
+  <svg class="mark" viewBox="0 0 32 32"><circle cx="7" cy="16" r="4" fill="#3ee08f"/><circle cx="24" cy="7" r="4" fill="#ffb454"/><circle cx="24" cy="25" r="4" fill="#5cc8ff"/><path d="M10 14l11-6M10 18l11 6" stroke="#8fa6a0" stroke-width="2"/></svg>
+  <div><h1>bit<i>meet</i> · превью ссылки</h1><div class="sub">1200 × 630 · для WhatsApp и Telegram</div></div>
+</header>
+
+<div class="card">
+  <canvas id="cv" width="1200" height="630"></canvas>
+  <div class="row">
+    <button class="acc" id="dl">⬇&nbsp; Скачать og.jpg</button>
+    <button class="ghost" id="cp">📋&nbsp; Скопировать meta-теги</button>
+  </div>
+  <pre id="meta"></pre>
+  <div class="note">Положи скачанный <b>og.jpg</b> в папку <b>public/</b> рядом с index.html и закоммить. Telegram кэширует превью — чтобы обновить, отправь ссылку боту <b>@WebpageBot</b>. WhatsApp тоже кэширует, новое превью может появиться не сразу.</div>
+</div>
+
+<div class="toast" id="toast">Скопировано ✓</div>
+
+<script>
+const W=1200,H=630,cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function logo(x,y,s){const k=s/32;ctx.save();ctx.translate(x,y);ctx.scale(k,k);ctx.lineWidth=2;ctx.strokeStyle='#8fa6a0';
+ctx.beginPath();ctx.moveTo(10,14);ctx.lineTo(21,8);ctx.stroke();ctx.beginPath();ctx.moveTo(10,18);ctx.lineTo(21,24);ctx.stroke();
+const d=(a,b,c)=>{ctx.beginPath();ctx.arc(a,b,4,0,7);ctx.fillStyle=c;ctx.fill();};d(7,16,'#3ee08f');d(24,7,'#ffb454');d(24,25,'#5cc8ff');ctx.restore();}
+function wrap(t,x,y,mw,lh){const w=t.split(' ');let l='',yy=y;for(const a of w){const test=l?l+' '+a:a;if(ctx.measureText(test).width>mw&&l){ctx.fillText(l,x,yy);l=a;yy+=lh;}else l=test;}if(l)ctx.fillText(l,x,yy);}
+function mock(x,y,w,h){
+  rr(x,y,w,h,18);ctx.fillStyle='#131e21';ctx.fill();ctx.strokeStyle='rgba(148,190,178,.22)';ctx.lineWidth=1.5;ctx.stroke();
+  ['#ff5c5c','#ffb454','#3ee08f'].forEach((c,i)=>{ctx.beginPath();ctx.arc(x+22+i*18,y+22,5,0,7);ctx.fillStyle=c;ctx.fill();});
+  const pad=18,gap=12,top=y+44,dock=46,aw=w-pad*2,ah=h-44-dock-14,tw=(aw-gap)/2,th=(ah-gap)/2,hues=[160,32,205,280],ini=['А','М','К','Д'];
+  for(let i=0;i<4;i++){const tx=x+pad+(i%2)*(tw+gap),ty=top+Math.floor(i/2)*(th+gap);
+    const g=ctx.createLinearGradient(tx,ty,tx+tw,ty+th);g.addColorStop(0,'hsl('+hues[i]+',32%,17%)');g.addColorStop(1,'hsl('+(hues[i]+40)+',30%,9%)');
+    rr(tx,ty,tw,th,10);ctx.fillStyle=g;ctx.fill();
+    if(i===0){ctx.save();ctx.strokeStyle='#3ee08f';ctx.lineWidth=2.5;ctx.shadowColor='rgba(62,224,143,.6)';ctx.shadowBlur=16;ctx.stroke();ctx.restore();}
+    else{ctx.strokeStyle='rgba(148,190,178,.14)';ctx.lineWidth=1;ctx.stroke();}
+    const acx=tx+tw/2,acy=ty+th/2-6,ar=Math.min(tw,th)*.2;
+    ctx.beginPath();ctx.arc(acx,acy,ar,0,7);ctx.fillStyle='hsl('+hues[i]+',45%,26%)';ctx.fill();ctx.strokeStyle='hsl('+hues[i]+',60%,42%)';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle='#eafff4';ctx.font='700 '+Math.round(ar*.9)+'px Unbounded, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ini[i],acx,acy+1);ctx.textAlign='left';ctx.textBaseline='alphabetic';
+    rr(tx+8,ty+th-22,58,14,5);ctx.fillStyle='rgba(8,14,15,.72)';ctx.fill();}
+  const dx=x+w/2-70,dy=y+h-38;rr(dx,dy,140,30,15);ctx.fillStyle='rgba(24,38,41,.95)';ctx.fill();ctx.strokeStyle='rgba(148,190,178,.18)';ctx.lineWidth=1;ctx.stroke();
+  [['#3ee08f',dx+28],['#3ee08f',dx+62],['#ff5c5c',dx+104]].forEach(b=>{ctx.beginPath();ctx.arc(b[1],dy+15,10,0,7);ctx.fillStyle=b[0];ctx.fill();});
+}
+function draw(){
+  ctx.fillStyle='#0c1416';ctx.fillRect(0,0,W,H);
+  let g=ctx.createRadialGradient(1060,-40,0,1060,-40,720);g.addColorStop(0,'rgba(62,224,143,.22)');g.addColorStop(1,'rgba(62,224,143,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  g=ctx.createRadialGradient(80,690,0,80,690,680);g.addColorStop(0,'rgba(255,180,84,.16)');g.addColorStop(1,'rgba(255,180,84,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  g=ctx.createRadialGradient(980,660,0,980,660,520);g.addColorStop(0,'rgba(92,200,255,.12)');g.addColorStop(1,'rgba(92,200,255,0)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='rgba(148,190,178,.05)';ctx.lineWidth=1;
+  for(let x=0;x<=W;x+=56){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<=H;y+=56){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  logo(80,66,60);
+  ctx.textBaseline='alphabetic';ctx.font='800 52px Unbounded, sans-serif';
+  ctx.fillStyle='#eaf4f0';ctx.fillText('bit',158,112);
+  const bw=ctx.measureText('bit').width;ctx.fillStyle='#3ee08f';ctx.fillText('meet',158+bw,112);
+  ctx.font='500 19px "JetBrains Mono", monospace';ctx.fillStyle='#8fa6a0';ctx.fillText('by syntetix lab',160,142);
+  ctx.font='800 64px Unbounded, sans-serif';ctx.fillStyle='#eaf4f0';ctx.fillText('Собери всех —',80,268);
+  ctx.fillStyle='#3ee08f';ctx.fillText('одной ссылкой.',80,346);
+  ctx.font='400 25px Manrope, sans-serif';ctx.fillStyle='#8fa6a0';
+  wrap('Стабильный звук и видео с любого устройства. Демонстрация экрана, доска, файлы, роли и запись — прямо в браузере.',80,400,600,34);
+  const chips=['звук без обрывов','демонстрация экрана','запись'];let cx=80;const cy=520;
+  ctx.font='600 19px Manrope, sans-serif';
+  chips.forEach(t=>{const w=ctx.measureText(t).width+44;rr(cx,cy,w,42,21);ctx.fillStyle='rgba(19,30,33,.9)';ctx.fill();ctx.strokeStyle='rgba(62,224,143,.35)';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.beginPath();ctx.arc(cx+21,cy+21,4,0,7);ctx.fillStyle='#3ee08f';ctx.fill();ctx.fillStyle='#eaf4f0';ctx.fillText(t,cx+34,cy+28);cx+=w+14;});
+  mock(760,150,360,300);
+  ctx.font='700 22px "JetBrains Mono", monospace';ctx.fillStyle='#3ee08f';ctx.textAlign='right';ctx.fillText('bitmeetorg.netlify.app',W-80,H-46);ctx.textAlign='left';
+}
+draw();
+Promise.all([document.fonts.load('800 64px "Unbounded"'),document.fonts.load('400 25px "Manrope"'),document.fonts.load('700 22px "JetBrains Mono"')]).then(draw).catch(()=>{});
+document.getElementById('dl').onclick=()=>cv.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='og.jpg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);},'image/jpeg',.92);
+const META=`<!-- Превью ссылки: WhatsApp / Telegram / Facebook / VK -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bitmeet">
+<meta property="og:title" content="bitmeet — видеовстречи одной ссылкой">
+<meta property="og:description" content="Собери всех одной ссылкой: стабильный звук и видео с любого устройства, демонстрация экрана, доска, файлы, роли и запись. Без установки, прямо в браузере.">
+<meta property="og:url" content="https://bitmeetorg.netlify.app/">
+<meta property="og:image" content="https://bitmeetorg.netlify.app/og.jpg">
+<meta property="og:image:secure_url" content="https://bitmeetorg.netlify.app/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="bitmeet — видеовстречи одной ссылкой">
+<meta property="og:locale" content="ru_RU">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="bitmeet — видеовстречи одной ссылкой">
+<meta name="twitter:description" content="Собери всех одной ссылкой: звук и видео с любого устройства, демонстрация, доска, файлы, роли и запись.">
+<meta name="twitter:image" content="https://bitmeetorg.netlify.app/og.jpg">
+<meta name="theme-color" content="#0c1416">
+<meta name="description" content="Собери всех одной ссылкой: стабильный звук и видео с любого устройства, демонстрация экрана, доска, файлы, роли и запись. Без установки.">`;
+document.getElementById('meta').textContent=META;
+document.getElementById('cp').onclick=async()=>{try{await navigator.clipboard.writeText(META);const t=document.getElementById('toast');t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1800);}catch(e){}};
+</script>
+</body>
+</html>
