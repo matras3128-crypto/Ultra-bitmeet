@@ -9,18 +9,6 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
-[[redirects]]
-  from = "/api/token"
-  to = "/.netlify/functions/token"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/moderate"
-  to = "/.netlify/functions/moderate"
-  status = 200
-  force = true
-
 [[headers]]
   for = "/*"
   [headers.values]
