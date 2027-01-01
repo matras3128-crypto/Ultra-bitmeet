@@ -2035,7 +2035,113 @@ const Assist = {
 };
 
 Assist.start();
+/* ================= MediaDoctor: самолечение звука и видео ================= */
+const MediaDoctor = {
+  timer: null,
+  lastState: '',
+  fixes: 0,
 
+  healAudio(){
+    if (!room || !sdk) return;
+    remotes.forEach(r => {
+      [r.aTrack, r.saTrack].forEach(tr => {
+        if (!tr) return;
+        const attached = tr.attachedElements || [];
+        const alive = attached.some(el => el.parentNode === audioHost);
+        if (!alive) {
+          try { tr.detach().forEach(el => el.remove()); } catch(e){}
+          try {
+            const el = tr.attach();
+            el.dataset.pid = r.pid;
+            audioHost.appendChild(el);
+            this.fixes++;
+          } catch(e){}
+        }
+      });
+    });
+  },
+
+  healVideo(){
+    if (!room || !sdk) return;
+    const T = sdk.Track.Source;
+
+    const myTile = tiles.get('me');
+    if (myTile) {
+      const sp = room.localParticipant.getTrackPublication(T.ScreenShare);
+      const cp = room.localParticipant.getTrackPublication(T.Camera);
+      const v = myTile.querySelector('video');
+      if ((sp?.track || cp?.track) && (!v.srcObject || v.paused)) syncMyVideo();
+    }
+
+    remotes.forEach(r => {
+      const t = tiles.get(r.pid); if (!t) return;
+      const v = t.querySelector('video');
+      const want = r.sTrack || r.vTrack;
+      if (want) {
+        const cur = v.srcObject;
+        const same = cur && cur.getVideoTracks && cur.getVideoTracks()[0] === want.mediaStreamTrack;
+        if (!same) { attachVideo(r); this.fixes++; }
+        else if (v.paused) v.play().catch(()=>{});
+      } else if (v.srcObject) {
+        attachVideo(r);
+      }
+    });
+  },
+
+  playAll(){
+    document.querySelectorAll('#stage video, #film video').forEach(v => {
+      if (v.srcObject && v.paused) v.play().catch(()=>{});
+    });
+  },
+
+  resync(){
+    if (!S.inCall || !room) return;
+    this.healAudio();
+    this.healVideo();
+    this.playAll();
+    remotes.forEach(r => { updateTile(r); updateRow(r); });
+    syncSelfUI();
+    render();
+    room.startAudio().then(audioGate).catch(()=>{});
+    audioGate();
+    log('MediaDoctor: ресинк, исправлений всего ' + this.fixes);
+  },
+
+  tick(){
+    if (!S.inCall || !room || !sdk) return;
+    const st = String(room.state || '');
+    if (st !== this.lastState) {
+      if (st === 'connected' && this.lastState && this.lastState !== 'connected') this.resync();
+      this.lastState = st;
+    }
+    this.healAudio();
+    this.healVideo();
+    this.playAll();
+  },
+
+  start(){
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick(), 2500);
+  }
+};
+
+MediaDoctor.start();
+document.addEventListener('pointerdown', () => MediaDoctor.playAll(), { capture:true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.inCall) MediaDoctor.resync();
+});
+
+(() => {
+  const b = document.createElement('button');
+  b.textContent = '🩺 Починить звук и видео';
+  b.onclick = () => {
+    document.getElementById('popMore').classList.remove('show');
+    MediaDoctor.resync();
+    toast('Проверил и починил медиапотоки');
+  };
+  document.getElementById('popMore').appendChild(b);
+})();
+  
 log('=== bitmeet v2 готов ===');
 </script>
 </body>
