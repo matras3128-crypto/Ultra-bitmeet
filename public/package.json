@@ -1,8 +1,0 @@
-{
-  "name": "bitmeet",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "livekit-server-sdk": "^2.21.0"
-  }
-}
