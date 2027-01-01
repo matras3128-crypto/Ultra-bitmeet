@@ -7,40 +7,32 @@ const HTTP_URL = WS_URL.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
 const svc = new RoomServiceClient(HTTP_URL, KEY, SECRET);
 const verifier = new TokenVerifier(KEY, SECRET);
 
-const json = (obj, status = 200) =>
-  new Response(JSON.stringify(obj), {
-    status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
-  });
-
 const notify = (room, msg) =>
   svc.sendData(room, new TextEncoder().encode(JSON.stringify(msg)), DataPacket_Kind.RELIABLE).catch(() => {});
 
-export default async (request) => {
-  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-  if (!KEY || !SECRET) return json({ error: 'Missing LK_API_KEY / LK_API_SECRET' }, 500);
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+  if (!KEY || !SECRET) return res.status(500).json({ error: 'Missing LK_API_KEY / LK_API_SECRET' });
 
-  const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const jwt = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   let claims;
-  try { claims = await verifier.verify(jwt); } catch { return json({ error: 'bad token' }, 401); }
+  try { claims = await verifier.verify(jwt); } catch { return res.status(401).json({ error: 'bad token' }); }
 
-  let body;
-  try { body = await request.json(); } catch { return json({ error: 'Bad JSON' }, 400); }
-  const { room, action, target, role } = body || {};
-
-  if (!claims.video?.roomJoin || claims.video.room !== room) return json({ error: 'wrong room' }, 403);
+  const { room, action, target, role } = req.body || {};
+  if (!claims.video?.roomJoin || claims.video.room !== room) return res.status(403).json({ error: 'wrong room' });
   const me = claims.sub;
 
   const [info] = await svc.listRooms([room]);
-  if (!info) return json({ error: 'no room' }, 404);
+  if (!info) return res.status(404).json({ error: 'no room' });
   let meta = {}; try { meta = JSON.parse(info.metadata || '{}'); } catch {}
 
   const isHost = meta.host === me;
   const cohosts = meta.cohosts || [];
-  if (!isHost && !cohosts.includes(me)) return json({ error: 'forbidden' }, 403);
-  if (action !== 'end' && !target) return json({ error: 'missing target' }, 400);
-  if (target && target === meta.host) return json({ error: 'host untouchable' }, 403);
-  if (!isHost && target && cohosts.includes(target)) return json({ error: 'cohost protected' }, 403);
+  if (!isHost && !cohosts.includes(me)) return res.status(403).json({ error: 'forbidden' });
+  if (action !== 'end' && !target) return res.status(400).json({ error: 'missing target' });
+  if (target && target === meta.host) return res.status(403).json({ error: 'host untouchable' });
+  if (!isHost && target && cohosts.includes(target)) return res.status(403).json({ error: 'cohost protected' });
 
   const sourcesFor = (r) => (r === 'member' ? [TrackSource.CAMERA, TrackSource.MICROPHONE] : undefined);
 
@@ -71,8 +63,8 @@ export default async (request) => {
       }
 
       case 'role': {
-        if (!isHost) return json({ error: 'host only' }, 403);
-        if (!['cohost', 'member'].includes(role)) return json({ error: 'bad role' }, 400);
+        if (!isHost) return res.status(403).json({ error: 'host only' });
+        if (!['cohost', 'member'].includes(role)) return res.status(400).json({ error: 'bad role' });
         const next = role === 'cohost'
           ? [...new Set([...cohosts, target])]
           : cohosts.filter((x) => x !== target);
@@ -85,20 +77,15 @@ export default async (request) => {
       }
 
       case 'end':
-        if (!isHost) return json({ error: 'host only' }, 403);
+        if (!isHost) return res.status(403).json({ error: 'host only' });
         await svc.deleteRoom(room);
         break;
 
       default:
-        return json({ error: 'unknown action' }, 400);
+        return res.status(400).json({ error: 'unknown action' });
     }
-    return json({ ok: true });
+    return res.status(200).json({ ok: true });
   } catch (e) {
-    return json({ error: e?.message || String(e) }, 500);
+    return res.status(500).json({ error: e?.message || String(e) });
   }
-};
-
-export const config = {
-  path: '/api/moderate',
-  rateLimit: { windowLimit: 30, windowSize: 60, aggregateBy: ['ip', 'domain'] }
-};
+}
