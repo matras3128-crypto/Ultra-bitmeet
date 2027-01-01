@@ -1936,6 +1936,105 @@ document.addEventListener('keydown', e => {
   if (map[k]) $(map[k]).click();
   else if (k === 'f') toggleFs();
 });
+  /* ================= Syntetix Assist ================= */
+const Assist = {
+  url: (localStorage.getItem('bm-assist') || '').replace(/\/$/, ''),
+  timer: null,
+  busy: false,
+  audioOnly: false,
+  camWasOn: false,
+
+  async tick(){
+    if (!this.url || !S.inCall || !room || !sdk || this.busy) return;
+    this.busy = true;
+    try {
+      const T = sdk.Track.Source;
+      const micPub = room.localParticipant.getTrackPublication(T.Microphone);
+      let remoteMicCount = 0;
+      remotes.forEach(r => { if (r.mic) remoteMicCount++; });
+
+      const q = room.localParticipant.connectionQuality;
+      const quality =
+        q === sdk.ConnectionQuality.Poor ? 'poor' :
+        q === sdk.ConnectionQuality.Lost ? 'lost' : 'good';
+
+      const payload = {
+        room: PREFIX + S.code,
+        identity: S.myId,
+        participants: remotes.size + 1,
+        canPlaybackAudio: !!room.canPlaybackAudio,
+        micEnabled: ME.mic,
+        micPublished: !!micPub?.track,
+        micMuted: !!micPub?.isMuted,
+        forceMuted: ME.forceMuted,
+        remoteAudioTracks: audioHost.children.length,
+        remoteMicCount,
+        connectionState: String(room.state || 'connected'),
+        quality,
+        audioOnly: this.audioOnly
+      };
+
+      const r = await fetch(this.url + '/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      if (r.ok) {
+        const d = await r.json();
+        (d.actions || []).forEach(a => this.exec(a));
+      }
+    } catch (e) {
+      log('assist: ' + (e?.message || e));
+    }
+    this.busy = false;
+  },
+
+  exec(a){
+    if (!room || !S.inCall) return;
+
+    if (a === 'start_audio') {
+      room.startAudio().then(audioGate).catch(()=>{});
+      audioGate();
+    }
+    else if (a === 'republish_mic') {
+      if (!ME.forceMuted) {
+        room.localParticipant.setMicrophoneEnabled(true, micConstraints())
+          .then(() => { ME.mic = true; syncSelfUI(); })
+          .catch(()=>{});
+      }
+    }
+    else if (a === 'reconnect') {
+      attemptRejoin();
+    }
+    else if (a === 'audio_only') {
+      if (!this.audioOnly) {
+        this.camWasOn = ME.cam;
+        this.audioOnly = true;
+        setCam(false);
+        toast('Слабая сеть — включаю режим только звук', 'warn', 4000);
+      }
+    }
+    else if (a === 'restore_video') {
+      if (this.audioOnly) {
+        this.audioOnly = false;
+        if (this.camWasOn) setCam(true);
+      }
+    }
+  },
+
+  start(){
+    if (this.timer) return;
+    this.timer = setInterval(() => this.tick(), 4000);
+  },
+
+  stop(){
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+};
+
+Assist.start();
 
 log('=== bitmeet v2 готов ===');
 </script>
